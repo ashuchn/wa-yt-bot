@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: whatsapp_bot
+      POSTGRES_USER: botuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-botpass}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 256m
+
+  api:
+    build: .
+    restart: unless-stopped
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "3000"]
+    env_file: .env
+    ports:
+      - "3000:3000"
+    depends_on:
+      - db
+    mem_limit: 256m
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    depends_on:
+      - db
+    volumes:
+      - ./cookies:/app/cookies:ro
+      - tmp_media:/tmp/jobs
+    mem_limit: 768m
+
+volumes:
+  pgdata:
+  tmp_media:
