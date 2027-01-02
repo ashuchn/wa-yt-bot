@@ -8,6 +8,26 @@ from app.config import settings
 from app.db import init_db
 from app.queue import enqueue_job
 from app.whatsapp import send_text
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+from fastapi import BackgroundTasks
+
+# Configure dedicated logger for webhook payloads
+webhook_logger = logging.getLogger("webhook")
+webhook_logger.setLevel(logging.INFO)
+webhook_logger.propagate = False # Avoid duplicate entries
+
+# guard prevents duplicate handlers when auto-reload
+if not webhook_logger.handlers:
+    handler = RotatingFileHandler(
+        "webhook_requests.log",
+        maxBytes=5*1024*1024,
+        backupCount=3,
+        encoding="utf-8"
+    )
+    handler.setFormatter(logging.Formatter("%(asctime)s | %(message)s"))
+    webhook_logger.addHandler(handler)
 
 URL_REGEX = re.compile(
     r"(https?://(?:www\.|m\.)?(?:youtube\.com/(?:shorts/|watch\?v=)|youtu\.be/|instagram\.com/(?:reel|p)/)[^\s]+)",
@@ -37,6 +57,10 @@ def verify_webhook(
 
 @app.post("/webhook")
 def receive_webhook(payload: dict, background_tasks: BackgroundTasks):
+
+    # Log the full incoming payload as a single json line
+    webhook_logger.info(json.dumps(payload, ensure_ascii=False))
+
     entries = payload.get("entry", [])
     for entry in entries:
         for change in entry.get("changes", []):
@@ -57,6 +81,8 @@ def receive_webhook(payload: dict, background_tasks: BackgroundTasks):
                 url = match.group(1)
                 message_id = msg.get("id", "")
                 job_id = enqueue_job(sender, message_id, url)
+
+
 
                 if job_id:
                     background_tasks.add_task(
